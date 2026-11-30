@@ -1,0 +1,4 @@
+import {sqliteTable, integer, text} from 'drizzle-orm/sqlite-core';
+export const books=sqliteTable('books',{id:integer().primaryKey(),title:text().notNull(),author:text().notNull(),isbn:text().notNull().unique(),copies:integer().notNull()});
+export const members=sqliteTable('members',{id:integer().primaryKey(),name:text().notNull(),email:text().notNull().unique(),joined:text().notNull()});
+export const loans=sqliteTable('loans',{id:integer().primaryKey(),book:integer().notNull().references(()=>books.id),member:integer().notNull().references(()=>members.id),issued:text().notNull(),due:text().notNull(),returned:text(),sent:text()});

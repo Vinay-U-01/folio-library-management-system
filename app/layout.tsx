@@ -1,0 +1,2 @@
+export const metadata={title:"Folio · Library Desk",description:"Library catalog, memberships and circulation."};
+export default function Layout({children}:{children:React.ReactNode}){return <html lang="en"><body>{children}</body></html>}

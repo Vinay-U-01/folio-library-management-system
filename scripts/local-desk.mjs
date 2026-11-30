@@ -12,7 +12,9 @@ const db={prepare,batch(statements){sqlite.exec('BEGIN IMMEDIATE');try{statement
 await initialize(db);
 const assets={'/':['desk.html','text/html'],'/desk.js':['desk.js','text/javascript'],'/desk.css':['desk.css','text/css']};
 const port=Number(process.env.PORT||4173);
-http.createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1:'+port);
+http.createServer(async(req,res)=>{try{const allowedHosts=['127.0.0.1:'+port,'localhost:'+port];
+if(!allowedHosts.includes(req.headers.host)){res.writeHead(400);res.end('Invalid host');return}
+const url=new URL(req.url,'http://'+req.headers.host);
 if(url.pathname==='/api/desk'){let body='';for await(const chunk of req){body+=chunk;if(body.length>8192){res.writeHead(413);res.end();return}}
 const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}:{})});
 const result=await api(request,db,process.env);res.writeHead(result.status,Object.fromEntries(result.headers));res.end(await result.text());return}

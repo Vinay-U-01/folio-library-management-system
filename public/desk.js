@@ -314,6 +314,13 @@
   var esc2 = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   var paths = { book: "M3 4q5-2 9 2 4-4 9-2v15q-5-2-9 1-4-3-9-1z M12 6v14", grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", users: "M15 20v-2a5 5 0 0 0-10 0v2 M18 13q4 1 4 6 M10 4a4 4 0 1 0 .1 0 M17 4q5 2 1 7", arrows: "M3 7h17l-4-4 M21 17H4l4 4", bell: "M4 17h16q-3-3-3-8a5 5 0 0 0-10 0q0 5-3 8z M10 20q2 2 4 0", cal: "M4 5h16v16H4z M8 2v6 M16 2v6 M4 11h16", clock: "M12 3a9 9 0 1 0 .1 0 M12 7v6l4 2", search: "M10 3a7 7 0 1 0 .1 0 M15 15l6 6", plus: "M12 4v16 M4 12h16", back: "M9 4L4 9l5 5 M5 9h9a6 6 0 0 1 0 12" };
   var icon = (k) => '<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[k] + '"/></svg>';
+  var statGlyphs = {
+    book: '<path d="M12 6C9 3.8 5.5 3.5 2 4.5v14c3.5-1 7-.7 10 1.5 3-2.2 6.5-2.5 10-1.5v-14C18.5 3.5 15 3.8 12 6Zm0 0v14"/>',
+    users: '<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 4a3.5 3.5 0 0 1 0 7m2 2a5.5 5.5 0 0 1 4 5.3V20"/>',
+    arrows: '<path d="M11 3H6a3 3 0 0 0-3 3v12a3 3 0 0 1 3-3h5m7-4v9H6a2.5 2.5 0 0 1 0-5M13 6h9m-4-4 4 4-4 4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>'
+  };
+  var statIcon = (k) => '<svg class="stat-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + statGlyphs[k] + "</svg>";
   var nav = { Dashboard: "grid", Catalog: "book", Members: "users", Circulation: "arrows", Reminders: "bell" };
   var data;
   var query = "";
@@ -361,7 +368,7 @@
       return;
     }
     const stats = [["Total books", total, data.books.length + " unique titles", "book", ""], ["Total members", data.members.length, "Registered borrowers", "users", "gold"], ["Books on loan", open.length, "Currently issued", "arrows", "blue"], ["Overdue books", open.filter((l) => status(l) === "Overdue").length, "Past their due date", "clock", "red"]];
-    $("#stats").innerHTML = stats.map(([s, n, h, k, c]) => '<div class="stat"><div><label>' + s + "</label><strong>" + n + "</strong><small>" + h + '</small></div><span class="tile ' + c + '">' + icon(k) + "</span></div>").join("");
+    $("#stats").innerHTML = stats.map(([s, n, h, k, c]) => '<div class="stat"><div><label>' + s + "</label><strong>" + n + "</strong><small>" + h + '</small></div><span class="tile ' + c + '">' + statIcon(k) + "</span></div>").join("");
     const titles = { Dashboard: ["Circulation desk", "Search and manage your library loans."], Catalog: ["Book collection", "Search by title, author, or ISBN."], Members: ["Member directory", "Find borrowers by name, ID, or email."], Circulation: ["Loan register", "View loan history and process returns."], Reminders: ["Reminder queue", "Reminders are due two days before a book is due."] };
     const btns = t === "Catalog" ? btn("book", "Add book", "plus", true) : t === "Members" ? btn("member", "Add member", "plus", true) : t === "Reminders" ? "" : btn("return", "Return book", "back") + btn("issue", "Issue book", "plus", true);
     const statuses = t === "Catalog" ? ["Available", "On loan"] : ["Issued", "Due soon", "Overdue", "Returned"];

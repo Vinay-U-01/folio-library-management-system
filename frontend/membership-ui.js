@@ -1,4 +1,4 @@
-import {plans,expiryDate,membershipStatus} from './membership-rules.js';
+import {plans,expiryDate,membershipStatus} from '../public/membership-rules.js';
 
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=c=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(c/100);

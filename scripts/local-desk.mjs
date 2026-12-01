@@ -22,7 +22,7 @@ if(!sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='
 function prepare(sql,params=[]){const statement=sqlite.prepare(sql);return {bind:(...p)=>prepare(sql,p),run:()=>({meta:statement.run(...params)}),all:()=>({results:statement.all(...params)}),first:()=>statement.get(...params)}}
 const db={prepare,batch(statements){sqlite.exec('BEGIN IMMEDIATE');try{statements.forEach(s=>s.run());sqlite.exec('COMMIT')}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 await initialize(db);
-const assets={'/':['desk.html','text/html'],'/desk.js':['desk.js','text/javascript'],'/membership-ui.js':['membership-ui.js','text/javascript'],'/membership-rules.js':['membership-rules.js','text/javascript'],'/desk.css':['desk.css','text/css']};
+const assets={'/':['desk.html','text/html'],'/desk.js':['desk.js','text/javascript'],'/desk.css':['desk.css','text/css']};
 const port=Number(process.env.PORT||4173);
 http.createServer(async(req,res)=>{try{const allowedHosts=['127.0.0.1:'+port,'localhost:'+port];
 if(!allowedHosts.includes(req.headers.host)){res.writeHead(400);res.end('Invalid host');return}

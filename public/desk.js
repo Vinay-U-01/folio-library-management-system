@@ -1,89 +1,371 @@
-import {membershipPage} from './membership-ui.js';
-'use strict';
-const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={book:'M3 4q5-2 9 2 4-4 9-2v15q-5-2-9 1-4-3-9-1z M12 6v14',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',users:'M15 20v-2a5 5 0 0 0-10 0v2 M18 13q4 1 4 6 M10 4a4 4 0 1 0 .1 0 M17 4q5 2 1 7',arrows:'M3 7h17l-4-4 M21 17H4l4 4',bell:'M4 17h16q-3-3-3-8a5 5 0 0 0-10 0q0 5-3 8z M10 20q2 2 4 0',cal:'M4 5h16v16H4z M8 2v6 M16 2v6 M4 11h16',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v6l4 2',search:'M10 3a7 7 0 1 0 .1 0 M15 15l6 6',plus:'M12 4v16 M4 12h16',back:'M9 4L4 9l5 5 M5 9h9a6 6 0 0 1 0 12'};
-const icon=k=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
-const nav={Dashboard:'grid',Catalog:'book',Members:'users',Circulation:'arrows',Reminders:'bell'};
-let data,query='',filter='All statuses',page=0,action,selectedBookId;
-const tab=()=>Object.hasOwn(nav,location.hash.slice(1))?location.hash.slice(1):'Dashboard';
-const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
-const days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000);
-const dueIn=l=>days(l.due,data.today);
-const status=l=>l.returned?'Returned':dueIn(l)<0?'Overdue':dueIn(l)<=2?'Due soon':'Issued';
-const badge=s=>'<span class="badge '+({'Due soon':'due',Overdue:'overdue',Returned:'returned',Issued:'issued',Available:'returned','On loan':'due',Sent:'returned',Pending:'due',Active:'returned',Skipped:'due'}[s])+'">'+s+'</span>';
-const fine=l=>Math.max(0,days(l.returned||data.today,l.due))*5;
-const colors=['#314c58','#ca9c54','#4d674b','#b76c4c','#5e667c','#9c7067','#4f6861','#92644a'];
-const bookcell=(title,author,id)=>'<div class="bookcell"><span aria-hidden="true" class="cover" style="background-color:'+colors[(id-1)%8]+'">'+esc(title)+'</span><div><strong>'+esc(title)+'</strong><span class="sub">'+esc(author)+'</span></div></div>';
-const btn=(a,s,k,primary=false)=>'<button data-action="'+a+'" class="'+(primary?'primary':'')+'">'+icon(k)+s+'</button>';
-$('#brandIcon').innerHTML=icon('book');
-$('nav').innerHTML=Object.entries(nav).map(([n,k])=>'<a href="#'+n+'">'+icon(k)+n+'</a>').join('');
-let readVersion=0;
-async function reload(){const version=++readVersion;const res=await fetch('/api/desk');if(!res.ok)throw Error('The library database is unavailable.');const latest=await res.json();if(version===readVersion){data=latest;render()}}
-function render(){
- const t=tab(),open=data.loans.filter(l=>!l.returned),total=data.books.reduce((a,b)=>a+b.copies,0);
- $('nav').querySelectorAll('a').forEach(a=>a.classList.toggle('active',a.hash==='#'+t));$('#crumb').textContent=t;$('#calendar').innerHTML=icon('cal')+fmt(data.today);
- const subtitles={Dashboard:'Your collection, members, and circulation in one place.',Catalog:'Find a title and check how many copies are on the shelf.',Members:'Manage library memberships and borrower details.',Circulation:'Track issued books, returns, due dates, and fines.',Reminders:'Review upcoming due dates and email delivery.'};
- $('.hero h1').textContent=({Dashboard:'Library overview',Catalog:'Book catalog',Members:'Membership management',Circulation:'Circulation desk',Reminders:'Due date reminders'})[t];$('.hero p').textContent=subtitles[t];
- if(t==='Members'){membershipPage(data,reload);return}
- const stats=[['Total books',total,data.books.length+' unique titles','book',''],['Total members',data.members.length,'Registered borrowers','users','gold'],['Books on loan',open.length,'Currently issued','arrows','blue'],['Overdue books',open.filter(l=>status(l)==='Overdue').length,'Past their due date','clock','red']];
- $('#stats').innerHTML=stats.map(([s,n,h,k,c])=>'<div class="stat"><div><label>'+s+'</label><strong>'+n+'</strong><small>'+h+'</small></div><span class="tile '+c+'">'+icon(k)+'</span></div>').join('');
- const titles={Dashboard:['Circulation desk','Search and manage your library loans.'],Catalog:['Book collection','Search by title, author, or ISBN.'],Members:['Member directory','Find borrowers by name, ID, or email.'],Circulation:['Loan register','View loan history and process returns.'],Reminders:['Reminder queue','Reminders are due two days before a book is due.']};
- const btns=t==='Catalog'?btn('book','Add book','plus',true):t==='Members'?btn('member','Add member','plus',true):t==='Reminders'?'':btn('return','Return book','back')+btn('issue','Issue book','plus',true);
- const statuses=t==='Catalog'?['Available','On loan']:['Issued','Due soon','Overdue','Returned'];
- $('#workspace').innerHTML='<div class="panel"><div class="panelhead"><div><h2>'+titles[t][0]+'</h2><p>'+titles[t][1]+'</p></div><div class="buttons">'+btns+'</div></div>'+(t==='Reminders'&&!data.mailReady?'<p class="notice">Email delivery needs a sender address and API key.</p>':'')+'<div class="tools"><label class="search">'+icon('search')+'<input id="q" aria-label="Search records" placeholder="'+(t==='Catalog'?'Search title, author, or ISBN…':t==='Members'?'Search members…':'Search books or members…')+'"></label>'+(!['Members','Reminders'].includes(t)?'<select aria-label="Filter by status" id="filter">'+['All statuses',...statuses].map(s=>'<option>'+s+'</option>').join('')+'</select>':'')+'</div><div class="scroll"><table><thead></thead><tbody></tbody></table></div><div class="panelfoot"></div></div>';
- $('#q').value=query;$('#q').oninput=e=>{query=e.target.value;page=0;rows()};if($('#filter')){$('#filter').value=filter;$('#filter').onchange=e=>{filter=e.target.value;page=0;rows()}}rows()
-}
-function rows(){const t=tab(),catalog=t==='Catalog',members=t==='Members',rem=t==='Reminders';
- const headers=catalog?['Book details','ISBN','Total copies','Available','Status','Actions']:members?['Member name','Membership ID','Email','Joined','Open loans']:rem?['Book details','Member','Due date','Delivery']:['Book details','Member','Issue date','Due date','Status','Fine'];
- const source=catalog?data.books:members?data.members:rem?data.loans.filter(l=>l.sent||(!l.returned&&dueIn(l)>=0&&dueIn(l)<=2)):data.loans;
- const memid=id=>'MEM-'+String(id).padStart(3,'0');
- const records=source.filter(r=>{const s=catalog?(r.available?'Available':'On loan'):members?'Active':status(r);return (filter==='All statuses'||filter===s)&&[r.title,r.author,r.isbn,r.name,r.email,(catalog?'':memid(r.member||r.id))].some(x=>String(x||'').toLowerCase().includes(query.toLowerCase().trim()))});
- page=Math.min(page,Math.max(0,Math.ceil(records.length/6)-1));
- $('thead').innerHTML='<tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr>';
- $('tbody').innerHTML=records.slice(page*6,page*6+6).map(r=>{const cells=catalog?[bookcell(r.title,r.author,r.id),esc(r.isbn),r.copies,r.available,badge(r.available?'Available':'On loan'),
- '<button type="button" data-action="editBook" data-id="'+r.id+'">Edit</button> <button type="button" data-action="deleteBook" data-id="'+r.id+'">Delete</button>']:members?[esc(r.name),memid(r.id),esc(r.email),fmt(r.joined),data.loans.filter(l=>l.member===r.id&&!l.returned).length]:rem?[bookcell(r.title,r.author,r.book),esc(r.name),fmt(r.due),badge(r.sent?'Sent':r.email.toLowerCase().endsWith('@example.invalid')?'Skipped':'Pending')]:[bookcell(r.title,r.author,r.book),esc(r.name),fmt(r.issued),fmt(r.due),badge(status(r)),fine(r)?'₹'+fine(r):'—'];return '<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>'}).join('')||'<tr><td class="empty" colspan="'+headers.length+'">No matching records.</td></tr>';
- $('.panelfoot').innerHTML='<span>'+records.length+' record'+(records.length===1?'':'s')+'</span><div><button aria-label="Previous page" id="prev" '+(!page?'disabled':'')+'>‹</button> &nbsp; '+(page+1)+' / '+Math.max(1,Math.ceil(records.length/6))+' &nbsp; <button aria-label="Next page" id="next" '+((page+1)*6>=records.length?'disabled':'')+'>›</button></div>';$('#prev').onclick=()=>{page--;rows()};$('#next').onclick=()=>{page++;rows()}
-}
-function modal(a,bookId){
- selectedBookId=bookId;
- const book=data.books.find(b=>b.id===bookId);
- const editing=a==='editBook', deleting=a==='deleteBook';
- const hasHistory=deleting&&data.loans.some(l=>l.book===bookId);
- if((editing||deleting)&&!book)return;
- action=a;$('#formtitle').textContent=({issue:'Issue book',return:'Return book',book:'Add book',editBook:'Edit book',deleteBook:'Delete book',member:'Add member'})[a];$('#submit').textContent=$('#formtitle').textContent;
- const input=(n,s,type='text')=>'<label for="f-'+n+'">'+s+'</label><input id="f-'+n+'" required maxlength="200" name="'+n+'" type="'+type+'" '+(type==='number'?'min="1" step="1" value="1"':'')+'>';
- const select=(n,s,opts)=>'<label for="f-'+n+'">'+s+'</label><select required name="'+n+'" id="f-'+n+'"><option value="">Select '+s.toLowerCase()+'</option>'+opts.map(([v,k])=>'<option value="'+v+'">'+esc(k)+'</option>').join('')+'</select>';
- $('#fields').innerHTML=deleting?'<p>'+esc(hasHistory?'This title has loan history and must be retained.':'Delete '+book.title+' from the catalog? This removes all its copies.')+'</p>':(a==='book'||editing)?input('title','Title')+input('author','Author')+input('isbn','ISBN')+input('copies','Copies','number'):a==='member'?input('name','Full name')+input('email','Email address','email'):a==='issue'?select('book','Book',data.books.filter(b=>b.available).map(b=>[b.id,b.title+' · '+b.available+' available']))+select('member','Member',data.members.map(m=>[m.id,m.name+' · '+m.email]))+'<p>Due '+fmt(new Date(Date.parse(data.today)+14*86400000).toISOString().slice(0,10))+' · ₹5 per overdue day</p>':select('loan','Loan',data.loans.filter(l=>!l.returned).map(l=>[l.id,l.title+' · '+l.name]))+'<p id="returnInfo">Select a loan to see the final fine.</p>';
- if(editing){
-   for(const field of ['title','author','isbn','copies'])$('#f-'+field).value=book[field];
-   $('#f-copies').min=Math.max(1,book.copies-book.available);
-   $('#submit').textContent='Save changes';
- }
- $('#submit').disabled=hasHistory;
- if(a==='issue'){
-   const members=$('#f-member');
-   $('#f-book').onchange=()=>{
-     const bookId=Number($('#f-book').value);
-     for(const option of members.options){
-       const sub=data.membership.records.find(s=>s.member===Number(option.value)&&!s.archived);
-       option.disabled=Boolean(option.value)&&(!sub||sub.status==='Expired')||data.loans.some(l=>l.book===bookId&&l.member===Number(option.value)&&!l.returned);
-     }
-     if(members.selectedOptions[0]?.disabled)members.value='';
-   };
-   $('#f-book').onchange();
- }
- if(a==='return')$('#f-loan').onchange=e=>{const l=data.loans.find(l=>l.id===Number(e.target.value));$('#returnInfo').textContent=l?'Due '+fmt(l.due)+' · Final fine ₹'+fine(l):'Select a loan to see the final fine.'};
- $('.error').textContent='';$('#dialog').showModal()
-}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)modal(b.dataset.action,Number(b.dataset.id));if(!saving&&e.target.matches('.cancel,.close'))$('#dialog').close()});
-let saving=false;
-$('#dialog').addEventListener('cancel',e=>{if(saving)e.preventDefault()});
-$('#form').onsubmit=async e=>{e.preventDefault();if(saving||$('#submit').disabled)return;saving=true;$('#submit').disabled=true;try{const res=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(selectedBookId?{book:selectedBookId}:{}),...Object.fromEntries(new FormData(e.target))})});const result=await res.json();if(!res.ok)throw Error(result.error);$('#dialog').close();await reload();$('#toast').textContent=({issue:'Book issued',return:'Book returned',member:'Member added',book:'Book added',editBook:'Book updated',deleteBook:'Book deleted'})[action];setTimeout(()=>$('#toast').textContent='',2500)}catch(err){if($('#dialog').open)$('.error').textContent=err.message;else $('#toast').textContent=err.message}finally{saving=false;$('#submit').disabled=false}};
-window.onhashchange=()=>{filter='All statuses';query='';page=0;if(data)render()};
-function refreshDesk(){
- if(document.querySelector('dialog[open]')||saving)return;
- reload().catch(e=>{if(data)$('#toast').textContent=e.message;else $('#workspace').textContent=e.message});
-}
-window.addEventListener('focus',refreshDesk);
-setInterval(()=>{if(!document.hidden&&!$('#q')?.matches(':focus'))refreshDesk()},60000);
-refreshDesk();
+// Generated by npm run build:desk from frontend/desk.js.
+"use strict";
+(() => {
+  // public/membership-rules.js
+  var plans = Object.freeze({ 1: "Monthly", 3: "Quarterly", 6: "Half-Yearly", 12: "Annual" });
+  function expiryDate(start, months) {
+    if (!Object.hasOwn(plans, months) || !/^\d{4}-\d{2}-\d{2}$/.test(start)) throw Error("Choose a valid plan and date.");
+    const original = /* @__PURE__ */ new Date(start + "T00:00:00Z");
+    if (!Number.isFinite(+original) || original.toISOString().slice(0, 10) !== start) throw Error("Invalid calendar date.");
+    const last = new Date(Date.UTC(original.getUTCFullYear(), original.getUTCMonth() + Number(months) + 1, 0));
+    last.setUTCDate(Math.min(original.getUTCDate(), last.getUTCDate()));
+    return last.toISOString().slice(0, 10);
+  }
+  function membershipStatus(expiry, today, warning) {
+    if (expiry < today) return "Expired";
+    return (Date.parse(expiry) - Date.parse(today)) / 864e5 <= warning ? "Expiring Soon" : "Active";
+  }
+
+  // frontend/membership-ui.js
+  var escape = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var money = (c) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(c / 100);
+  var el = (s) => document.querySelector(s);
+  var options = (entries, value) => entries.map(([v, label2]) => '<option value="' + escape(v) + '" ' + (String(v) === String(value) ? "selected" : "") + ">" + escape(label2) + "</option>").join("");
+  var label = (s, control) => '<label class="mf">' + s + control + "</label>";
+  var input = (name, title, value = "", type = "text", attrs = "") => label(title, '<input required name="' + name + '" type="' + type + '" value="' + escape(value) + '" ' + attrs + ">");
+  var select = (name, title, entries, value) => label(title, '<select name="' + name + '">' + options(entries, value) + "</select>");
+  var table = (headers, rows2) => '<div class="scroll"><table><thead><tr>' + headers.map((h) => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" + rows2.join("") + "</tbody></table></div>";
+  var row = (cells) => "<tr>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>";
+  var button = (act, title, id = "") => '<button type="button" data-membership="' + act + '" data-id="' + escape(id) + '">' + title + "</button>";
+  var statusBadge = (s) => '<span class="badge ' + { "Active": "returned", "Expired": "overdue", "Expiring Soon": "due", "Deleted": "overdue" }[s] + '">' + s + "</span>";
+  var fees = (p) => p.months + " month" + (p.months === 1 ? "" : "s") + " \xB7 " + money(p.fee);
+  var planText = (m) => plans[m] + " Membership";
+  var filters = { search: "", plan: "", status: "", sort: "name", view: "records" };
+  var state;
+  var refresh;
+  var dialog;
+  function membershipPage(data2, reload2) {
+    state = data2;
+    refresh = reload2;
+    const { records } = data2.membership, live = records.filter((s) => !s.archived);
+    const active = live.filter((s) => s.status !== "Expired").length, soon = live.filter((s) => s.status === "Expiring Soon").length;
+    const stats = [["Total members", data2.members.length], ["Active memberships", active], ["Expired memberships", live.length - active], ["Expiring soon", soon], ["Total renewals", records.reduce((n, s) => n + s.terms.length - 1, 0)]];
+    el("#stats").innerHTML = stats.map(([s, n]) => '<div class="stat"><div><label>' + s + "</label><strong>" + n + "</strong></div></div>").join("");
+    el("#workspace").innerHTML = '<section class="panel"><div class="panelhead"><div><h2>Membership records</h2><p>Register borrowers, manage subscriptions, and review renewals.</p></div><div class="buttons">' + button("settings", "Plan settings") + '<button class="primary" data-membership="register">+ Add membership</button></div></div><div class="tools member-filters">' + select("view", "Show", [["records", "Memberships"], ["borrowers", "Borrower directory"], ["archive", "Deleted memberships"]], filters.view) + label("Search", '<input id="q" type="search" placeholder="Name, ID, mobile, or email" value="' + escape(filters.search) + '">') + select("plan", "Plan", [["", "All plans"], ...Object.entries(plans)], filters.plan) + select("status", "Status", [["", "All statuses"], ...["Active", "Expiring Soon", "Expired"].map((x) => [x, x])], filters.status) + select("sort", "Sort by", [["name", "Member name"], ["start", "Start date \u2191"], ["-start", "Start date \u2193"], ["expiry", "Expiry date \u2191"], ["-expiry", "Expiry date \u2193"]], filters.sort) + '</div><div id="member-rows"></div></section>';
+    const tools = el(".member-filters");
+    tools.oninput = (e) => {
+      filters[e.target.name || "search"] = e.target.value;
+      renderRows();
+    };
+    el("#workspace").onclick = (e) => {
+      const b = e.target.closest("[data-membership]");
+      if (b) showDialog(b.dataset.membership, b.dataset.id);
+    };
+    renderRows();
+  }
+  function renderRows() {
+    const { records } = state.membership, dir = filters.view === "borrowers", archive = filters.view === "archive";
+    const matched = state.members.map((m) => ({ m, s: records.find((s) => s.member === m.id) })).filter(({ m, s }) => {
+      if (!dir && (!s || Boolean(s.archived) !== archive)) return false;
+      if (filters.plan && Number(filters.plan) !== s?.current.months) return false;
+      if (filters.status && (s?.archived || filters.status !== s?.status)) return false;
+      return [m.name, m.email, m.id, "MEM-" + String(m.id).padStart(3, "0"), s?.code, s?.id, s?.mobile].some((v) => String(v ?? "").toLowerCase().includes(filters.search.trim().toLowerCase()));
+    });
+    const sortKey = filters.sort.replace("-", "");
+    const sortValue = ({ m, s }) => sortKey === "name" ? m.name : sortKey === "start" ? s?.current.start || "" : s?.latest.expiry || "";
+    matched.sort((a, b) => sortValue(a).localeCompare(sortValue(b)) * (filters.sort.startsWith("-") ? -1 : 1));
+    const headers = dir ? ["Member", "Member ID", "Email", "Joined", "Open loans", "Membership", "Actions"] : ["Membership ID", "Member", "Member ID", "Mobile", "Plan", "Start date", "Expiry date", "Fee", "Payment", "Status", "Actions"];
+    const rows2 = matched.map(({ m, s }) => {
+      const st = s ? s.archived ? "Deleted" : s.status : "";
+      if (dir) return row([escape(m.name), escape(s?.code || "MEM-" + String(m.id).padStart(3, "0")), escape(m.email), m.joined, state.loans.filter((l) => l.member === m.id && !l.returned).length, s ? statusBadge(st) : "Unenrolled", s ? button("view", "View", s.id) : button("register", "Enroll", m.id)]);
+      return row([escape(s.id), escape(m.name), escape(s.code), escape(s.mobile), plans[s.current.months], s.current.start, s.latest.expiry, money(s.current.fee), s.current.payment, statusBadge(st), button("view", "View", s.id) + (s.archived ? "" : " " + button("edit", "Edit", s.id) + " " + button("renew", "Renew", s.id) + " " + button("delete", "Delete", s.id))]);
+    });
+    el("#member-rows").innerHTML = table(headers, rows2.length ? rows2 : ['<tr><td class="empty" colspan="' + headers.length + '">No matching records.</td></tr>']) + '<div class="panelfoot">' + rows2.length + " records</div>";
+  }
+  function showDialog(mode, id) {
+    const s = state.membership.records.find((r) => r.id === id);
+    const title = { register: "Add membership", renew: "Renew membership", edit: "Edit member details", delete: "Delete membership", settings: "Plan settings", view: "Membership history" }[mode];
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.className = "membership-dialog";
+      dialog.setAttribute("aria-labelledby", "membership-title");
+      document.body.append(dialog);
+    }
+    let fields = "", action2 = "", ok = "Save", success = "";
+    const prices = state.membership.plans, termFields = (months) => select("months", "Membership plan", prices.map((p) => [p.months, planText(p.months) + " \xB7 " + fees(p)]), months) + select("payment", "Payment status", [["Pending", "Pending"], ["Paid", "Paid"]], "Pending");
+    const profile = (v = {}) => input("name", "Member name", v.name, "text", 'maxlength="200"') + input("code", "Member ID", v.code, "text", 'maxlength="40"') + input("mobile", "Mobile number", v.mobile, "tel", 'maxlength="30"') + input("email", "Email address", v.email, "email", 'maxlength="200"') + input("address", "Address", v.address, "text", 'maxlength="500"');
+    if (mode === "register") {
+      const available = state.members.filter((m) => !state.membership.records.some((r) => r.member === m.id));
+      fields = select("member", "Borrower", [["", "New borrower"], ...available.map((m) => [m.id, m.name + " \xB7 " + m.email])], id) + input("generated", "Membership ID", "Assigned on save", "text", "readonly") + profile() + termFields(1) + input("start", "Membership start date", state.today, "date", 'max="' + state.today + '"') + '<p class="term-preview" aria-live="polite"></p>';
+      action2 = "registerMembership";
+      ok = "Register membership";
+      success = "Membership registered";
+    } else if (mode === "settings") {
+      fields = prices.map((p) => input("price" + p.months, planText(p.months) + " fee (\u20B9)", (p.fee / 100).toFixed(2), "number", 'min="0" step="0.01" max="9999999.99"')).join("") + input("warning", "Expiring-soon window (days)", state.membership.warning, "number", 'min="0" max="365" step="1"') + input("password", state.membership.secured ? "Administrator passphrase" : "Set administrator passphrase (12+ characters)", "", "password", 'minlength="12" maxlength="200" autocomplete="' + (state.membership.secured ? "current-password" : "new-password") + '"');
+      action2 = "membershipSettings";
+      success = "Plan settings saved";
+    } else if (s) {
+      const summary = '<p class="member-summary"><strong>' + escape(s.name) + "</strong><br>" + escape(s.code) + " \xB7 " + escape(s.id) + "<br>" + planText(s.current.months) + " \xB7 " + s.current.start + " to " + s.current.expiry + "<br>Membership expires " + s.latest.expiry + " \xB7 " + (s.archived ? "Deleted" : s.status) + "</p>";
+      if (mode === "renew") {
+        const start = s.latest.expiry >= state.today ? s.latest.expiry : state.today;
+        fields = summary + termFields(s.latest.months) + input("start", "Renewal term starts", start, "date", "readonly") + '<p class="term-preview" aria-live="polite"></p>';
+        action2 = "renewMembership";
+        ok = "Confirm renewal";
+        success = "Membership renewed";
+      }
+      if (mode === "edit") {
+        fields = profile(s);
+        action2 = "editMembership";
+        success = "Member details updated";
+      }
+      if (mode === "delete") {
+        fields = summary + "<p>Remove this membership from current records and stop new checkouts? The borrower, loans, and complete history remain available.</p>";
+        action2 = "deleteMembership";
+        ok = "Delete membership";
+        success = "Membership deleted";
+      }
+      if (mode === "view") {
+        fields = summary + "<p>" + escape(s.mobile) + " \xB7 " + escape(s.email) + "<br>" + escape(s.address) + "<br>Borrower joined " + s.joined + " \xB7 Membership registered " + s.registered + "</p>" + table(["Event", "Recorded", "Plan", "Start", "Previous expiry", "New expiry", "Fee", "Payment"], s.terms.map((t) => row([t.sequence === 1 ? "Registration" : "Renewal " + (t.sequence - 1), t.recorded, planText(t.months), t.start, t.previousExpiry || "\u2014", t.expiry, money(t.fee), t.payment])));
+      }
+    } else return;
+    dialog.innerHTML = '<form><div class="dialogtop"><h2 id="membership-title">' + title + '</h2><button aria-label="Close" type="button" class="dismiss">\xD7</button></div><div class="membership-fields">' + fields + '</div><p class="error" role="alert"></p><div class="formactions"><button class="dismiss" type="button">' + (action2 ? "Cancel" : "Close") + "</button>" + (action2 ? '<button class="primary">' + ok + "</button>" : "") + "</div></form>";
+    const form = dialog.querySelector("form"), f = form.elements;
+    let busy = false;
+    dialog.oncancel = (e) => {
+      if (busy) e.preventDefault();
+    };
+    dialog.onclick = (e) => {
+      if (e.target.closest(".dismiss") && !busy) dialog.close();
+    };
+    function syncBorrower() {
+      const m = state.members.find((m2) => m2.id === Number(f.member.value));
+      f.name.value = m?.name || "";
+      f.email.value = m?.email || "";
+      f.code.value = m ? "MEM-" + String(m.id).padStart(3, "0") : "";
+    }
+    function updatePreview() {
+      const preview = form.querySelector(".term-preview");
+      if (!preview) return;
+      try {
+        const expiry = expiryDate(f.start.value, f.months.value);
+        preview.textContent = "Expiry date " + expiry + " \xB7 Fee " + money(prices.find((p) => p.months === +f.months.value).fee) + " \xB7 " + membershipStatus(expiry, state.today, state.membership.warning);
+      } catch {
+        preview.textContent = "Choose a valid start date.";
+      }
+    }
+    if (mode === "register") {
+      f.member.onchange = syncBorrower;
+      syncBorrower();
+    }
+    form.oninput = updatePreview;
+    updatePreview();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (busy || !action2) return;
+      busy = true;
+      const save = form.querySelector("button.primary");
+      save.disabled = true;
+      const payload = { ...Object.fromEntries(new FormData(form)), action: action2 };
+      if (s) {
+        payload.subscription = s.id;
+        payload.sequence = s.latest.sequence;
+      }
+      if (payload.months) payload.quotedFee = prices.find((p) => p.months === +payload.months).fee;
+      try {
+        const response = await fetch("/api/desk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || "Could not save membership.");
+        dialog.close();
+        await refresh();
+        el("#toast").textContent = success;
+        setTimeout(() => {
+          if (el("#toast").textContent === success) el("#toast").textContent = "";
+        }, 3e3);
+      } catch (err) {
+        if (dialog.open) form.querySelector(".error").textContent = err.message;
+        else el("#toast").textContent = "Saved. Reload to refresh records.";
+      } finally {
+        busy = false;
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
+
+  // frontend/desk.js
+  var $ = (s) => document.querySelector(s);
+  var esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var paths = { book: "M3 4q5-2 9 2 4-4 9-2v15q-5-2-9 1-4-3-9-1z M12 6v14", grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", users: "M15 20v-2a5 5 0 0 0-10 0v2 M18 13q4 1 4 6 M10 4a4 4 0 1 0 .1 0 M17 4q5 2 1 7", arrows: "M3 7h17l-4-4 M21 17H4l4 4", bell: "M4 17h16q-3-3-3-8a5 5 0 0 0-10 0q0 5-3 8z M10 20q2 2 4 0", cal: "M4 5h16v16H4z M8 2v6 M16 2v6 M4 11h16", clock: "M12 3a9 9 0 1 0 .1 0 M12 7v6l4 2", search: "M10 3a7 7 0 1 0 .1 0 M15 15l6 6", plus: "M12 4v16 M4 12h16", back: "M9 4L4 9l5 5 M5 9h9a6 6 0 0 1 0 12" };
+  var icon = (k) => '<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[k] + '"/></svg>';
+  var nav = { Dashboard: "grid", Catalog: "book", Members: "users", Circulation: "arrows", Reminders: "bell" };
+  var data;
+  var query = "";
+  var filter = "All statuses";
+  var page = 0;
+  var action;
+  var selectedBookId;
+  var tab = () => Object.hasOwn(nav, location.hash.slice(1)) ? location.hash.slice(1) : "Dashboard";
+  var fmt = (d) => (/* @__PURE__ */ new Date(d + "T12:00:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  var days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+  var dueIn = (l) => days(l.due, data.today);
+  var status = (l) => l.returned ? "Returned" : dueIn(l) < 0 ? "Overdue" : dueIn(l) <= 2 ? "Due soon" : "Issued";
+  var badge = (s) => '<span class="badge ' + { "Due soon": "due", Overdue: "overdue", Returned: "returned", Issued: "issued", Available: "returned", "On loan": "due", Sent: "returned", Pending: "due", Active: "returned", Skipped: "due" }[s] + '">' + s + "</span>";
+  var fine = (l) => Math.max(0, days(l.returned || data.today, l.due)) * 5;
+  var colors = ["#314c58", "#ca9c54", "#4d674b", "#b76c4c", "#5e667c", "#9c7067", "#4f6861", "#92644a"];
+  var bookcell = (title, author, id) => '<div class="bookcell"><span aria-hidden="true" class="cover" style="background-color:' + colors[(id - 1) % 8] + '">' + esc(title) + "</span><div><strong>" + esc(title) + '</strong><span class="sub">' + esc(author) + "</span></div></div>";
+  var btn = (a, s, k, primary = false) => '<button data-action="' + a + '" class="' + (primary ? "primary" : "") + '">' + icon(k) + s + "</button>";
+  $("#brandIcon").innerHTML = icon("book");
+  $("nav").innerHTML = Object.entries(nav).map(([n, k]) => '<a href="#' + n + '">' + icon(k) + n + "</a>").join("");
+  var readVersion = 0;
+  async function reload() {
+    const version = ++readVersion;
+    const res = await fetch("/api/desk");
+    if (!res.ok) throw Error("The library database is unavailable.");
+    const latest = await res.json();
+    if (version === readVersion) {
+      data = latest;
+      render();
+    }
+  }
+  function render() {
+    const t = tab(), open = data.loans.filter((l) => !l.returned), total = data.books.reduce((a, b) => a + b.copies, 0);
+    $("nav").querySelectorAll("a").forEach((a) => a.classList.toggle("active", a.hash === "#" + t));
+    $("#crumb").textContent = t;
+    $("#calendar").innerHTML = icon("cal") + fmt(data.today);
+    const subtitles = { Dashboard: "Your collection, members, and circulation in one place.", Catalog: "Find a title and check how many copies are on the shelf.", Members: "Manage library memberships and borrower details.", Circulation: "Track issued books, returns, due dates, and fines.", Reminders: "Review upcoming due dates and email delivery." };
+    $(".hero h1").textContent = { Dashboard: "Library overview", Catalog: "Book catalog", Members: "Membership management", Circulation: "Circulation desk", Reminders: "Due date reminders" }[t];
+    $(".hero p").textContent = subtitles[t];
+    if (t === "Members") {
+      membershipPage(data, reload);
+      return;
+    }
+    const stats = [["Total books", total, data.books.length + " unique titles", "book", ""], ["Total members", data.members.length, "Registered borrowers", "users", "gold"], ["Books on loan", open.length, "Currently issued", "arrows", "blue"], ["Overdue books", open.filter((l) => status(l) === "Overdue").length, "Past their due date", "clock", "red"]];
+    $("#stats").innerHTML = stats.map(([s, n, h, k, c]) => '<div class="stat"><div><label>' + s + "</label><strong>" + n + "</strong><small>" + h + '</small></div><span class="tile ' + c + '">' + icon(k) + "</span></div>").join("");
+    const titles = { Dashboard: ["Circulation desk", "Search and manage your library loans."], Catalog: ["Book collection", "Search by title, author, or ISBN."], Members: ["Member directory", "Find borrowers by name, ID, or email."], Circulation: ["Loan register", "View loan history and process returns."], Reminders: ["Reminder queue", "Reminders are due two days before a book is due."] };
+    const btns = t === "Catalog" ? btn("book", "Add book", "plus", true) : t === "Members" ? btn("member", "Add member", "plus", true) : t === "Reminders" ? "" : btn("return", "Return book", "back") + btn("issue", "Issue book", "plus", true);
+    const statuses = t === "Catalog" ? ["Available", "On loan"] : ["Issued", "Due soon", "Overdue", "Returned"];
+    $("#workspace").innerHTML = '<div class="panel"><div class="panelhead"><div><h2>' + titles[t][0] + "</h2><p>" + titles[t][1] + '</p></div><div class="buttons">' + btns + "</div></div>" + (t === "Reminders" && !data.mailReady ? '<p class="notice">Email delivery needs a sender address and API key.</p>' : "") + '<div class="tools"><label class="search">' + icon("search") + '<input id="q" aria-label="Search records" placeholder="' + (t === "Catalog" ? "Search title, author, or ISBN\u2026" : t === "Members" ? "Search members\u2026" : "Search books or members\u2026") + '"></label>' + (!["Members", "Reminders"].includes(t) ? '<select aria-label="Filter by status" id="filter">' + ["All statuses", ...statuses].map((s) => "<option>" + s + "</option>").join("") + "</select>" : "") + '</div><div class="scroll"><table><thead></thead><tbody></tbody></table></div><div class="panelfoot"></div></div>';
+    $("#q").value = query;
+    $("#q").oninput = (e) => {
+      query = e.target.value;
+      page = 0;
+      rows();
+    };
+    if ($("#filter")) {
+      $("#filter").value = filter;
+      $("#filter").onchange = (e) => {
+        filter = e.target.value;
+        page = 0;
+        rows();
+      };
+    }
+    rows();
+  }
+  function rows() {
+    const t = tab(), catalog = t === "Catalog", members = t === "Members", rem = t === "Reminders";
+    const headers = catalog ? ["Book details", "ISBN", "Total copies", "Available", "Status", "Actions"] : members ? ["Member name", "Membership ID", "Email", "Joined", "Open loans"] : rem ? ["Book details", "Member", "Due date", "Delivery"] : ["Book details", "Member", "Issue date", "Due date", "Status", "Fine"];
+    const source = catalog ? data.books : members ? data.members : rem ? data.loans.filter((l) => l.sent || !l.returned && dueIn(l) >= 0 && dueIn(l) <= 2) : data.loans;
+    const memid = (id) => "MEM-" + String(id).padStart(3, "0");
+    const records = source.filter((r) => {
+      const s = catalog ? r.available ? "Available" : "On loan" : members ? "Active" : status(r);
+      return (filter === "All statuses" || filter === s) && [r.title, r.author, r.isbn, r.name, r.email, catalog ? "" : memid(r.member || r.id)].some((x) => String(x || "").toLowerCase().includes(query.toLowerCase().trim()));
+    });
+    page = Math.min(page, Math.max(0, Math.ceil(records.length / 6) - 1));
+    $("thead").innerHTML = "<tr>" + headers.map((h) => "<th>" + h + "</th>").join("") + "</tr>";
+    $("tbody").innerHTML = records.slice(page * 6, page * 6 + 6).map((r) => {
+      const cells = catalog ? [
+        bookcell(r.title, r.author, r.id),
+        esc(r.isbn),
+        r.copies,
+        r.available,
+        badge(r.available ? "Available" : "On loan"),
+        '<button type="button" data-action="editBook" data-id="' + r.id + '">Edit</button> <button type="button" data-action="deleteBook" data-id="' + r.id + '">Delete</button>'
+      ] : members ? [esc(r.name), memid(r.id), esc(r.email), fmt(r.joined), data.loans.filter((l) => l.member === r.id && !l.returned).length] : rem ? [bookcell(r.title, r.author, r.book), esc(r.name), fmt(r.due), badge(r.sent ? "Sent" : r.email.toLowerCase().endsWith("@example.invalid") ? "Skipped" : "Pending")] : [bookcell(r.title, r.author, r.book), esc(r.name), fmt(r.issued), fmt(r.due), badge(status(r)), fine(r) ? "\u20B9" + fine(r) : "\u2014"];
+      return "<tr>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>";
+    }).join("") || '<tr><td class="empty" colspan="' + headers.length + '">No matching records.</td></tr>';
+    $(".panelfoot").innerHTML = "<span>" + records.length + " record" + (records.length === 1 ? "" : "s") + '</span><div><button aria-label="Previous page" id="prev" ' + (!page ? "disabled" : "") + ">\u2039</button> &nbsp; " + (page + 1) + " / " + Math.max(1, Math.ceil(records.length / 6)) + ' &nbsp; <button aria-label="Next page" id="next" ' + ((page + 1) * 6 >= records.length ? "disabled" : "") + ">\u203A</button></div>";
+    $("#prev").onclick = () => {
+      page--;
+      rows();
+    };
+    $("#next").onclick = () => {
+      page++;
+      rows();
+    };
+  }
+  function modal(a, bookId) {
+    selectedBookId = bookId;
+    const book = data.books.find((b) => b.id === bookId);
+    const editing = a === "editBook", deleting = a === "deleteBook";
+    const hasHistory = deleting && data.loans.some((l) => l.book === bookId);
+    if ((editing || deleting) && !book) return;
+    action = a;
+    $("#formtitle").textContent = { issue: "Issue book", return: "Return book", book: "Add book", editBook: "Edit book", deleteBook: "Delete book", member: "Add member" }[a];
+    $("#submit").textContent = $("#formtitle").textContent;
+    const input2 = (n, s, type = "text") => '<label for="f-' + n + '">' + s + '</label><input id="f-' + n + '" required maxlength="200" name="' + n + '" type="' + type + '" ' + (type === "number" ? 'min="1" step="1" value="1"' : "") + ">";
+    const select2 = (n, s, opts) => '<label for="f-' + n + '">' + s + '</label><select required name="' + n + '" id="f-' + n + '"><option value="">Select ' + s.toLowerCase() + "</option>" + opts.map(([v, k]) => '<option value="' + v + '">' + esc(k) + "</option>").join("") + "</select>";
+    $("#fields").innerHTML = deleting ? "<p>" + esc(hasHistory ? "This title has loan history and must be retained." : "Delete " + book.title + " from the catalog? This removes all its copies.") + "</p>" : a === "book" || editing ? input2("title", "Title") + input2("author", "Author") + input2("isbn", "ISBN") + input2("copies", "Copies", "number") : a === "member" ? input2("name", "Full name") + input2("email", "Email address", "email") : a === "issue" ? select2("book", "Book", data.books.filter((b) => b.available).map((b) => [b.id, b.title + " \xB7 " + b.available + " available"])) + select2("member", "Member", data.members.map((m) => [m.id, m.name + " \xB7 " + m.email])) + "<p>Due " + fmt(new Date(Date.parse(data.today) + 14 * 864e5).toISOString().slice(0, 10)) + " \xB7 \u20B95 per overdue day</p>" : select2("loan", "Loan", data.loans.filter((l) => !l.returned).map((l) => [l.id, l.title + " \xB7 " + l.name])) + '<p id="returnInfo">Select a loan to see the final fine.</p>';
+    if (editing) {
+      for (const field of ["title", "author", "isbn", "copies"]) $("#f-" + field).value = book[field];
+      $("#f-copies").min = Math.max(1, book.copies - book.available);
+      $("#submit").textContent = "Save changes";
+    }
+    $("#submit").disabled = hasHistory;
+    if (a === "issue") {
+      const members = $("#f-member");
+      $("#f-book").onchange = () => {
+        const bookId2 = Number($("#f-book").value);
+        for (const option of members.options) {
+          const sub = data.membership.records.find((s) => s.member === Number(option.value) && !s.archived);
+          option.disabled = Boolean(option.value) && (!sub || sub.status === "Expired") || data.loans.some((l) => l.book === bookId2 && l.member === Number(option.value) && !l.returned);
+        }
+        if (members.selectedOptions[0]?.disabled) members.value = "";
+      };
+      $("#f-book").onchange();
+    }
+    if (a === "return") $("#f-loan").onchange = (e) => {
+      const l = data.loans.find((l2) => l2.id === Number(e.target.value));
+      $("#returnInfo").textContent = l ? "Due " + fmt(l.due) + " \xB7 Final fine \u20B9" + fine(l) : "Select a loan to see the final fine.";
+    };
+    $(".error").textContent = "";
+    $("#dialog").showModal();
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-action]");
+    if (b) modal(b.dataset.action, Number(b.dataset.id));
+    if (!saving && e.target.matches(".cancel,.close")) $("#dialog").close();
+  });
+  var saving = false;
+  $("#dialog").addEventListener("cancel", (e) => {
+    if (saving) e.preventDefault();
+  });
+  $("#form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (saving || $("#submit").disabled) return;
+    saving = true;
+    $("#submit").disabled = true;
+    try {
+      const res = await fetch("/api/desk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...selectedBookId ? { book: selectedBookId } : {}, ...Object.fromEntries(new FormData(e.target)) }) });
+      const result = await res.json();
+      if (!res.ok) throw Error(result.error);
+      $("#dialog").close();
+      await reload();
+      $("#toast").textContent = { issue: "Book issued", return: "Book returned", member: "Member added", book: "Book added", editBook: "Book updated", deleteBook: "Book deleted" }[action];
+      setTimeout(() => $("#toast").textContent = "", 2500);
+    } catch (err) {
+      if ($("#dialog").open) $(".error").textContent = err.message;
+      else $("#toast").textContent = err.message;
+    } finally {
+      saving = false;
+      $("#submit").disabled = false;
+    }
+  };
+  window.onhashchange = () => {
+    filter = "All statuses";
+    query = "";
+    page = 0;
+    if (data) render();
+  };
+  function refreshDesk() {
+    if (document.querySelector("dialog[open]") || saving) return;
+    reload().catch((e) => {
+      if (data) $("#toast").textContent = e.message;
+      else $("#workspace").textContent = e.message;
+    });
+  }
+  window.addEventListener("focus", refreshDesk);
+  setInterval(() => {
+    if (!document.hidden && !$("#q")?.matches(":focus")) refreshDesk();
+  }, 6e4);
+  refreshDesk();
+})();

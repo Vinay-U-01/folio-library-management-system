@@ -303,13 +303,20 @@
     $("#submit").disabled = hasHistory;
     if (a === "issue") {
       const members = $("#f-member");
+      const active = data.membership.records.filter((s) => !s.archived && s.terms.some((t) => t.start <= data.today && t.expiry >= data.today));
+      const notice = document.createElement("p");
+      notice.setAttribute("role", "status");
+      members.after(notice);
       $("#f-book").onchange = () => {
-        const bookId2 = Number($("#f-book").value);
-        for (const option of members.options) {
-          const sub = data.membership.records.find((s) => s.member === Number(option.value) && !s.archived);
-          option.disabled = Boolean(option.value) && (!sub || sub.status === "Expired") || data.loans.some((l) => l.book === bookId2 && l.member === Number(option.value) && !l.returned);
-        }
-        if (members.selectedOptions[0]?.disabled) members.value = "";
+        const selectedBook = Number($("#f-book").value);
+        const eligible = active.filter((s) => !data.loans.some((l) => l.book === selectedBook && l.member === s.member && !l.returned));
+        const previous = members.value;
+        members.replaceChildren(new Option("Select member", ""), ...eligible.map((s) => new Option(s.name + " ? " + s.code, String(s.member))));
+        if (eligible.some((s) => String(s.member) === previous)) members.value = previous;
+        members.disabled = eligible.length === 0;
+        $("#submit").disabled = members.disabled;
+        notice.hidden = eligible.length > 0;
+        notice.textContent = active.length ? "Every eligible member already holds this title." : "No active memberships. Enroll or renew a borrower in Members before issuing a book.";
       };
       $("#f-book").onchange();
     }

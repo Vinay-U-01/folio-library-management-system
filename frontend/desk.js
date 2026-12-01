@@ -1,3 +1,4 @@
+import {notificationPage} from './notifications-ui.js';
 import {membershipPage} from './membership-ui.js';
 'use strict';
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,15 +23,16 @@ async function reload(){const version=++readVersion;const res=await fetch('/api/
 function render(){
  const t=tab(),open=data.loans.filter(l=>!l.returned),total=data.books.reduce((a,b)=>a+b.copies,0);
  $('nav').querySelectorAll('a').forEach(a=>a.classList.toggle('active',a.hash==='#'+t));$('#crumb').textContent=t;$('#calendar').innerHTML=icon('cal')+fmt(data.today);
- const subtitles={Dashboard:'Your collection, members, and circulation in one place.',Catalog:'Find a title and check how many copies are on the shelf.',Members:'Manage library memberships and borrower details.',Circulation:'Track issued books, returns, due dates, and fines.',Reminders:'Review upcoming due dates and email delivery.'};
- $('.hero h1').textContent=({Dashboard:'Library overview',Catalog:'Book catalog',Members:'Membership management',Circulation:'Circulation desk',Reminders:'Due date reminders'})[t];$('.hero p').textContent=subtitles[t];
+ const subtitles={Dashboard:'Your collection, members, and circulation in one place.',Catalog:'Find a title and check how many copies are on the shelf.',Members:'Manage library memberships and borrower details.',Circulation:'Track issued books, returns, due dates, and fines.',Reminders:'Review membership reminders, delivery activity, and email previews.'};
+ $('.hero h1').textContent=({Dashboard:'Library overview',Catalog:'Book catalog',Members:'Membership management',Circulation:'Circulation desk',Reminders:'Email notifications'})[t];$('.hero p').textContent=subtitles[t];
+ if(t==='Reminders'){notificationPage(data,reload);return}
  if(t==='Members'){membershipPage(data,reload);return}
  const stats=[['Total books',total,data.books.length+' unique titles','book',''],['Total members',data.members.length,'Registered borrowers','users','gold'],['Books on loan',open.length,'Currently issued','arrows','blue'],['Overdue books',open.filter(l=>status(l)==='Overdue').length,'Past their due date','clock','red']];
  $('#stats').innerHTML=stats.map(([s,n,h,k,c])=>'<div class="stat"><div><label>'+s+'</label><strong>'+n+'</strong><small>'+h+'</small></div><span class="tile '+c+'">'+icon(k)+'</span></div>').join('');
  const titles={Dashboard:['Circulation desk','Search and manage your library loans.'],Catalog:['Book collection','Search by title, author, or ISBN.'],Members:['Member directory','Find borrowers by name, ID, or email.'],Circulation:['Loan register','View loan history and process returns.'],Reminders:['Reminder queue','Reminders are due two days before a book is due.']};
  const btns=t==='Catalog'?btn('book','Add book','plus',true):t==='Members'?btn('member','Add member','plus',true):t==='Reminders'?'':btn('return','Return book','back')+btn('issue','Issue book','plus',true);
  const statuses=t==='Catalog'?['Available','On loan']:['Issued','Due soon','Overdue','Returned'];
- $('#workspace').innerHTML='<div class="panel"><div class="panelhead"><div><h2>'+titles[t][0]+'</h2><p>'+titles[t][1]+'</p></div><div class="buttons">'+btns+'</div></div>'+(t==='Reminders'&&!data.mailReady?'<p class="notice">Email delivery needs a sender address and API key.</p>':'')+'<div class="tools"><label class="search">'+icon('search')+'<input id="q" aria-label="Search records" placeholder="'+(t==='Catalog'?'Search title, author, or ISBN…':t==='Members'?'Search members…':'Search books or members…')+'"></label>'+(!['Members','Reminders'].includes(t)?'<select aria-label="Filter by status" id="filter">'+['All statuses',...statuses].map(s=>'<option>'+s+'</option>').join('')+'</select>':'')+'</div><div class="scroll"><table><thead></thead><tbody></tbody></table></div><div class="panelfoot"></div></div>';
+ $('#workspace').innerHTML='<div class="panel"><div class="panelhead"><div><h2>'+titles[t][0]+'</h2><p>'+titles[t][1]+'</p></div><div class="buttons">'+btns+'</div></div>' + '<div class="tools"><label class="search">'+icon('search')+'<input id="q" aria-label="Search records" placeholder="'+(t==='Catalog'?'Search title, author, or ISBN…':t==='Members'?'Search members…':'Search books or members…')+'"></label>'+(!['Members','Reminders'].includes(t)?'<select aria-label="Filter by status" id="filter">'+['All statuses',...statuses].map(s=>'<option>'+s+'</option>').join('')+'</select>':'')+'</div><div class="scroll"><table><thead></thead><tbody></tbody></table></div><div class="panelfoot"></div></div>';
  $('#q').value=query;$('#q').oninput=e=>{query=e.target.value;page=0;rows()};if($('#filter')){$('#filter').value=filter;$('#filter').onchange=e=>{filter=e.target.value;page=0;rows()}}rows()
 }
 function rows(){const t=tab(),catalog=t==='Catalog',members=t==='Members',rem=t==='Reminders';

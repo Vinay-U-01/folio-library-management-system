@@ -10,3 +10,7 @@
 .member-summary,.term-preview{background:#f1f5ec;padding:10px 14px;border-radius:7px}
 .mf input[readonly]{background:#f4f6f0}
 @media(max-width:760px){#stats:has(>.stat:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}.membership-fields{grid-template-columns:1fr}.member-filters>.mf{flex:1 1 130px}}
+
+.demo-indicator{font:600 11px 'Segoe UI',sans-serif;letter-spacing:.03em;display:inline-block;padding:4px 8px;border-radius:12px;background:#e8efdf;color:#42663e;vertical-align:middle}
+.mail-tabs{justify-content:flex-start}.mail-tabs button[aria-pressed=true]{background:#e7efe4;border-color:#b6c9b3}
+.mail-meta{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;border-bottom:1px solid #d9e3d7;padding:10px 0 18px}.mail-meta dt{color:#647465}.mail-meta dd{margin:0;overflow-wrap:anywhere}.mail-body{white-space:pre-line;line-height:1.65;padding:10px 0}.mail-dialog form{margin-top:16px}

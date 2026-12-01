@@ -27,3 +27,10 @@ export const membershipTerms=sqliteTable('membership_terms',{
 },t=>[uniqueIndex('subscription_sequence').on(t.subscription,t.sequence),
   index('term_expiry').on(t.expiry),check('valid_term',sql`${t.expiry}>${t.start} and ${t.sequence}>=1 and ${t.fee}>=0`),
   check('payment_status',sql`${t.payment} in ('Paid','Pending')`)]);
+export const emailActivity=sqliteTable('email_activity',{
+  id:integer().primaryKey(), member:integer().notNull().references(()=>members.id),
+  cycle:text().notNull().unique(), kind:text().notNull(), name:text().notNull(), email:text().notNull(),
+  expiry:text().notNull(), generated:text().notNull(), processing:text(), completed:text(),
+  status:text().notNull().default('Queued'), reason:text()
+},t=>[index('email_status').on(t.status),check('delivery_state',sql`${t.status} in ('Queued','Processing','Sent','Failed')`)]);
+export const emailChecks=sqliteTable('email_checks',{day:text().primaryKey(),checked:text().notNull()});

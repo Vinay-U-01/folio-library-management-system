@@ -12,8 +12,8 @@ Open http://127.0.0.1:4173. The local server binds to loopback and stores book, 
 
 Use Catalog and Members to register books and borrowers. Issue book checks availability and prevents overlapping loans of the same title to one member. Return book shows the final fine. Loans last 14 calendar days and fines accrue at ₹5 per overdue day, using India Standard Time.
 
-## Email reminders
+## Simulated notifications
 
-Set RESEND_API_KEY and LIBRARY_FROM in the server environment, using a sender verified with Resend. Restart the local server with those values set and keep it running. Every 15 minutes it checks open loans due within two days. Accepted messages are recorded per loan. Sample addresses use example.invalid and are skipped. The Reminders tab shows delivery status.
+Reminders uses the existing D1 or SQLite database. Every email is simulated. A daily check queues active subscriptions whose final expiry is exactly two calendar days away in India Standard Time. The Worker declares a daily 09:00 IST trigger. Opening the dashboard also runs a missed daily check. The local server must be running for unattended checks.
 
-Hosted deployments use D1 and the Worker scheduled handler. Configure an hourly scheduled invocation for unattended delivery. API requests also check pending reminders. Local and hosted records are separate.
+Run Reminder Check repeats the eligibility scan safely. Test Reminder uses a separate test history entry per borrower and expiry scenario, including sample borrowers without subscriptions. Tests do not enroll borrowers or suppress automatic reminders. Sent and Failed refer to the local delivery simulation.

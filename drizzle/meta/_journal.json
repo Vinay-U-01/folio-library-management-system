@@ -15,6 +15,13 @@
       "when": 1796054123683,
       "tag": "0001_membership_management",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796101162846,
+      "tag": "0002_simulated_email_activity",
+      "breakpoints": true
     }
   ]
 }

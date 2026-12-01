@@ -1,0 +1,112 @@
+import {plans,expiryDate,membershipStatus} from './membership-rules.js';
+
+const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=c=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(c/100);
+const el=s=>document.querySelector(s);
+const options=(entries,value)=>entries.map(([v,label])=>'<option value="'+escape(v)+'" '+(String(v)===String(value)?'selected':'')+'>'+escape(label)+'</option>').join('');
+const label=(s,control)=>'<label class="mf">'+s+control+'</label>';
+const input=(name,title,value='',type='text',attrs='')=>label(title,'<input required name="'+name+'" type="'+type+'" value="'+escape(value)+'" '+attrs+'>');
+const select=(name,title,entries,value)=>label(title,'<select name="'+name+'">'+options(entries,value)+'</select>');
+const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+const row=cells=>'<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+const button=(act,title,id='')=>'<button type="button" data-membership="'+act+'" data-id="'+escape(id)+'">'+title+'</button>';
+const statusBadge=s=>'<span class="badge '+({'Active':'returned','Expired':'overdue','Expiring Soon':'due','Deleted':'overdue'}[s])+'">'+s+'</span>';
+const fees=p=>p.months+' month'+(p.months===1?'':'s')+' · '+money(p.fee);
+const planText=m=>plans[m]+' Membership';
+const filters={search:'',plan:'',status:'',sort:'name',view:'records'};
+let state,refresh,dialog;
+
+export function membershipPage(data,reload){
+  state=data;refresh=reload;
+  const {records}=data.membership,live=records.filter(s=>!s.archived);
+  const active=live.filter(s=>s.status!=='Expired').length,soon=live.filter(s=>s.status==='Expiring Soon').length;
+  const stats=[['Total members',data.members.length],['Active memberships',active],['Expired memberships',live.length-active],['Expiring soon',soon],['Total renewals',records.reduce((n,s)=>n+s.terms.length-1,0)]];
+  el('#stats').innerHTML=stats.map(([s,n])=>'<div class="stat"><div><label>'+s+'</label><strong>'+n+'</strong></div></div>').join('');
+  el('#workspace').innerHTML='<section class="panel"><div class="panelhead"><div><h2>Membership records</h2><p>Register borrowers, manage subscriptions, and review renewals.</p></div><div class="buttons">'+button('settings','Plan settings')+'<button class="primary" data-membership="register">+ Add membership</button></div></div><div class="tools member-filters">'+select('view','Show',[['records','Memberships'],['borrowers','Borrower directory'],['archive','Deleted memberships']],filters.view)+label('Search','<input id="q" type="search" placeholder="Name, ID, mobile, or email" value="'+escape(filters.search)+'">')+select('plan','Plan',[['','All plans'],...Object.entries(plans)],filters.plan)+select('status','Status',[['','All statuses'],...['Active','Expiring Soon','Expired'].map(x=>[x,x])],filters.status)+select('sort','Sort by',[['name','Member name'],['start','Start date ↑'],['-start','Start date ↓'],['expiry','Expiry date ↑'],['-expiry','Expiry date ↓']],filters.sort)+'</div><div id="member-rows"></div></section>';
+  const tools=el('.member-filters');
+  tools.oninput=e=>{filters[e.target.name||'search']=e.target.value;renderRows()};
+  el('#workspace').onclick=e=>{
+    const b=e.target.closest('[data-membership]');if(b)showDialog(b.dataset.membership,b.dataset.id);
+  };
+  renderRows();
+}
+
+function renderRows(){
+  const {records}=state.membership,dir=filters.view==='borrowers',archive=filters.view==='archive';
+  const matched=state.members.map(m=>({m,s:records.find(s=>s.member===m.id)})).filter(({m,s})=>{
+    if(!dir&&(!s||Boolean(s.archived)!==archive))return false;
+    if(filters.plan&&Number(filters.plan)!==s?.current.months)return false;
+    if(filters.status&&(s?.archived||filters.status!==s?.status))return false;
+    return [m.name,m.email,m.id,'MEM-'+String(m.id).padStart(3,'0'),s?.code,s?.id,s?.mobile].some(v=>String(v??'').toLowerCase().includes(filters.search.trim().toLowerCase()));
+  });
+  const sortKey=filters.sort.replace('-','');
+  const sortValue=({m,s})=>sortKey==='name'?m.name:sortKey==='start'?s?.current.start||'':s?.latest.expiry||'';
+  matched.sort((a,b)=>sortValue(a).localeCompare(sortValue(b))*(filters.sort.startsWith('-')?-1:1));
+  const headers=dir?['Member','Member ID','Email','Joined','Open loans','Membership','Actions']:['Membership ID','Member','Member ID','Mobile','Plan','Start date','Expiry date','Fee','Payment','Status','Actions'];
+  const rows=matched.map(({m,s})=>{
+    const st=s?(s.archived?'Deleted':s.status):'';
+    if(dir)return row([escape(m.name),escape(s?.code||'MEM-'+String(m.id).padStart(3,'0')),escape(m.email),m.joined,state.loans.filter(l=>l.member===m.id&&!l.returned).length,s?statusBadge(st):'Unenrolled',s?button('view','View',s.id):button('register','Enroll',m.id)]);
+    return row([escape(s.id),escape(m.name),escape(s.code),escape(s.mobile),plans[s.current.months],s.current.start,s.latest.expiry,money(s.current.fee),s.current.payment,statusBadge(st),button('view','View',s.id)+(s.archived?'':' '+button('edit','Edit',s.id)+' '+button('renew','Renew',s.id)+' '+button('delete','Delete',s.id))]);
+  });
+  el('#member-rows').innerHTML=table(headers,rows.length?rows:['<tr><td class="empty" colspan="'+headers.length+'">No matching records.</td></tr>'])+'<div class="panelfoot">'+rows.length+' records</div>';
+}
+
+function showDialog(mode,id){
+  const s=state.membership.records.find(r=>r.id===id);
+  const title={register:'Add membership',renew:'Renew membership',edit:'Edit member details',delete:'Delete membership',settings:'Plan settings',view:'Membership history'}[mode];
+  if(!dialog){dialog=document.createElement('dialog');dialog.className='membership-dialog';dialog.setAttribute('aria-labelledby','membership-title');document.body.append(dialog)}
+  let fields='',action='',ok='Save',success='';
+  const prices=state.membership.plans,termFields=months=>select('months','Membership plan',prices.map(p=>[p.months,planText(p.months)+' · '+fees(p)]),months)+select('payment','Payment status',[['Pending','Pending'],['Paid','Paid']],'Pending');
+  const profile=(v={})=>input('name','Member name',v.name,'text','maxlength="200"')+input('code','Member ID',v.code,'text','maxlength="40"')+input('mobile','Mobile number',v.mobile,'tel','maxlength="30"')+input('email','Email address',v.email,'email','maxlength="200"')+input('address','Address',v.address,'text','maxlength="500"');
+  if(mode==='register'){
+    const available=state.members.filter(m=>!state.membership.records.some(r=>r.member===m.id));
+    fields=select('member','Borrower',[['','New borrower'],...available.map(m=>[m.id,m.name+' · '+m.email])],id)+input('generated','Membership ID','Assigned on save','text','readonly')+profile()+termFields(1)+input('start','Membership start date',state.today,'date','max="'+state.today+'"')+'<p class="term-preview" aria-live="polite"></p>';
+    action='registerMembership';ok='Register membership';success='Membership registered';
+  }else if(mode==='settings'){
+    fields=prices.map(p=>input('price'+p.months,planText(p.months)+' fee (₹)',(p.fee/100).toFixed(2),'number','min="0" step="0.01" max="9999999.99"')).join('')+input('warning','Expiring-soon window (days)',state.membership.warning,'number','min="0" max="365" step="1"')+input('password',state.membership.secured?'Administrator passphrase':'Set administrator passphrase (12+ characters)','','password','minlength="12" maxlength="200" autocomplete="'+(state.membership.secured?'current-password':'new-password')+'"');
+    action='membershipSettings';success='Plan settings saved';
+  }else if(s){
+    const summary='<p class="member-summary"><strong>'+escape(s.name)+'</strong><br>'+escape(s.code)+' · '+escape(s.id)+'<br>'+planText(s.current.months)+' · '+s.current.start+' to '+s.current.expiry+'<br>Membership expires '+s.latest.expiry+' · '+(s.archived?'Deleted':s.status)+'</p>';
+    if(mode==='renew'){
+      const start=s.latest.expiry>=state.today?s.latest.expiry:state.today;
+      fields=summary+termFields(s.latest.months)+input('start','Renewal term starts',start,'date','readonly')+'<p class="term-preview" aria-live="polite"></p>';
+      action='renewMembership';ok='Confirm renewal';success='Membership renewed';
+    }
+    if(mode==='edit'){fields=profile(s);action='editMembership';success='Member details updated'}
+    if(mode==='delete'){fields=summary+'<p>Remove this membership from current records and stop new checkouts? The borrower, loans, and complete history remain available.</p>';action='deleteMembership';ok='Delete membership';success='Membership deleted'}
+    if(mode==='view'){
+      fields=summary+'<p>'+escape(s.mobile)+' · '+escape(s.email)+'<br>'+escape(s.address)+'<br>Borrower joined '+s.joined+' · Membership registered '+s.registered+'</p>'+table(['Event','Recorded','Plan','Start','Previous expiry','New expiry','Fee','Payment'],s.terms.map(t=>row([t.sequence===1?'Registration':'Renewal '+(t.sequence-1),t.recorded,planText(t.months),t.start,t.previousExpiry||'—',t.expiry,money(t.fee),t.payment])));
+    }
+  }else return;
+  dialog.innerHTML='<form><div class="dialogtop"><h2 id="membership-title">'+title+'</h2><button aria-label="Close" type="button" class="dismiss">×</button></div><div class="membership-fields">'+fields+'</div><p class="error" role="alert"></p><div class="formactions"><button class="dismiss" type="button">'+(action?'Cancel':'Close')+'</button>'+(action?'<button class="primary">'+ok+'</button>':'')+'</div></form>';
+  const form=dialog.querySelector('form'),f=form.elements;
+  let busy=false;
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  dialog.onclick=e=>{if(e.target.closest('.dismiss')&&!busy)dialog.close()};
+  function syncBorrower(){
+    const m=state.members.find(m=>m.id===Number(f.member.value));
+    f.name.value=m?.name||'';f.email.value=m?.email||'';f.code.value=m?'MEM-'+String(m.id).padStart(3,'0'):'';
+  }
+  function updatePreview(){
+    const preview=form.querySelector('.term-preview');if(!preview)return;
+    try{const expiry=expiryDate(f.start.value,f.months.value);
+      preview.textContent='Expiry date '+expiry+' · Fee '+money(prices.find(p=>p.months===+f.months.value).fee)+' · '+membershipStatus(expiry,state.today,state.membership.warning);
+    }catch{preview.textContent='Choose a valid start date.'}
+  }
+  if(mode==='register'){f.member.onchange=syncBorrower;syncBorrower()}
+  form.oninput=updatePreview;updatePreview();
+  form.onsubmit=async e=>{
+    e.preventDefault();if(busy||!action)return;busy=true;
+    const save=form.querySelector('button.primary');save.disabled=true;
+    const payload={...Object.fromEntries(new FormData(form)),action};
+    if(s){payload.subscription=s.id;payload.sequence=s.latest.sequence}
+    if(payload.months)payload.quotedFee=prices.find(p=>p.months===+payload.months).fee;
+    try{
+      const response=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const result=await response.json();if(!response.ok)throw Error(result.error||'Could not save membership.');
+      dialog.close();await refresh();el('#toast').textContent=success;setTimeout(()=>{if(el('#toast').textContent===success)el('#toast').textContent=''},3000);
+    }catch(err){if(dialog.open)form.querySelector('.error').textContent=err.message;else el('#toast').textContent='Saved. Reload to refresh records.'}
+    finally{busy=false;save.disabled=false}
+  };
+  dialog.showModal();
+}

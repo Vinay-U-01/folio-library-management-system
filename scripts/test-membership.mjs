@@ -1,0 +1,77 @@
+// Exercise the real, migrated SQLite database. Every test write is rolled back.
+import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {change, snapshot, date} from '../lib/desk.mjs';
+import {expiryDate,membershipStatus} from '../public/membership-rules.js';
+import {fileURLToPath} from 'node:url';
+
+const path=process.env.FOLIO_DB||fileURLToPath(new URL('../.sites-runtime/folio.sqlite',import.meta.url));
+if(!existsSync(path))throw Error('Run the local server against the existing database first.');
+const sqlite=new DatabaseSync(path);
+sqlite.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+function prepare(query,params=[]){
+  const sql=sqlite.prepare(query);
+  return {bind:(...args)=>prepare(query,args),first:()=>sql.get(...params),all:()=>({results:sql.all(...params)}),run:()=>({meta:sql.run(...params)})};
+}
+const db={prepare,batch(statements){
+  sqlite.exec('SAVEPOINT batch');
+  try{const result=statements.map(s=>s.run());sqlite.exec('RELEASE batch');return result}
+  catch(error){sqlite.exec('ROLLBACK TO batch; RELEASE batch');throw error}
+}};
+try{
+  assert.equal(expiryDate('2024-01-31',1),'2024-02-29');
+  assert.equal(expiryDate('2025-01-31',1),'2025-02-28');
+  assert.equal(expiryDate('2024-02-29',12),'2025-02-28');
+  assert.equal(membershipStatus('2026-12-08','2026-11-30',7),'Active');
+  assert.equal(membershipStatus('2026-12-07','2026-11-30',7),'Expiring Soon');
+  assert.equal(membershipStatus('2026-11-30','2026-11-30',0),'Expiring Soon');
+  assert.equal(membershipStatus('2026-11-29','2026-11-30',7),'Expired');
+  // All changes below are scoped to this transaction, including administrator setup.
+  await snapshot(db);
+  sqlite.exec('UPDATE membership_settings SET adminHash=NULL WHERE id=1');
+  const settings={action:'membershipSettings',password:crypto.randomUUID(),warning:10,price1:'12.50',price3:'35',price6:'70',price12:'140'};
+  await change(db,settings);
+  await assert.rejects(change(db,{...settings,password:crypto.randomUUID()}),/Incorrect/);
+  const today=date(), key=crypto.randomUUID().slice(0,8);
+  async function registration(months,start=today){
+    const p={action:'registerMembership',months,start,quotedFee:Number(settings['price'+months])*100,payment:'Paid',code:key+months,name:'Test '+months,email:key+months+'@example.invalid',mobile:'9999999900'+months,address:'Test address'};
+    await change(db,p);
+    return (await snapshot(db)).membership.records.find(r=>r.code===p.code.toUpperCase());
+  }
+  const [monthly,quarter,half,annual]=await (async()=>{const all=[];for(const months of [1,3,6,12])all.push(await registration(months,months===3?'2020-01-31':today));return all})();
+  for(const s of [monthly,quarter,half,annual]){assert.equal(s.latest.expiry,expiryDate(s.latest.start,s.latest.months));assert.equal(s.terms.length,1)}
+  assert.equal(quarter.status,'Expired');
+  await change(db,{action:'book',title:key,author:'Test',isbn:key,copies:1});
+  const book=prepare('SELECT id FROM books WHERE isbn=?',[key]).first().id;
+  await assert.rejects(change(db,{action:'issue',member:quarter.member,book}),/expired/);
+  await change(db,{action:'issue',member:monthly.member,book});
+  const loan=prepare('SELECT id FROM loans WHERE book=?',[book]).first().id;
+  const renewal={action:'renewMembership',subscription:monthly.id,months:6,payment:'Pending',quotedFee:7000,sequence:1};
+  await change(db,renewal);
+  await assert.rejects(change(db,renewal),/changed/);
+  await change(db,{...renewal,subscription:quarter.id,months:3,quotedFee:3500});
+  await change(db,{...settings,price6:'99'});
+  let data=(await snapshot(db)).membership;
+  const first=data.records.find(r=>r.id===monthly.id),expired=data.records.find(r=>r.id===quarter.id);
+  assert.equal(first.terms.length,2);assert.equal(first.current.months,1);assert.equal(first.latest.months,6);
+  assert.equal(first.latest.start,monthly.latest.expiry);assert.equal(first.latest.previousExpiry,monthly.latest.expiry);
+  assert.equal(first.latest.fee,7000);assert.equal(expired.latest.start,today);assert.equal(expired.latest.expiry,expiryDate(today,3));
+  assert.equal(data.warning,10);
+  await assert.rejects(change(db,{...renewal,subscription:half.id}),/price/);
+  await change(db,{action:'editMembership',subscription:monthly.id,...{name:'Updated test',email:monthly.email,code:monthly.code,mobile:monthly.mobile,address:'New address'}});
+  await change(db,{action:'deleteMembership',subscription:monthly.id});
+  await assert.rejects(change(db,{action:'issue',member:monthly.member,book}),/inactive/);
+  await change(db,{action:'return',loan});
+  assert.equal(prepare('SELECT returned FROM loans WHERE id=?',[loan]).first().returned,today);
+  assert.equal((await snapshot(db)).membership.records.find(r=>r.id===monthly.id).terms.length,2);
+  const duplicate={action:'registerMembership',months:1,quotedFee:1250,start:today,payment:'Pending',name:'Duplicate',email:key+'dup@example.invalid',mobile:half.mobile,address:'Test',code:key+'dup'};
+  await assert.rejects(change(db,duplicate),/Duplicate/);
+  assert.equal(prepare('SELECT id FROM members WHERE email=?',[duplicate.email]).first(),undefined);
+  await change(db,{action:'member',name:'Legacy borrower',email:key+'legacy@example.invalid'});
+  const legacy=prepare('SELECT id,email FROM members WHERE email=?',[key+'legacy@example.invalid']).first();
+  await assert.rejects(change(db,{action:'issue',member:legacy.id,book}),/inactive/);
+  await change(db,{...duplicate,member:legacy.id,email:legacy.email,mobile:'999999990099'});
+  assert.equal(prepare('SELECT member FROM subscriptions WHERE member=?',[legacy.id]).first().member,legacy.id);
+  console.log('Passed all four plans, calendar boundaries, status windows, fees, admin protection, same- and changed-plan renewal, historical snapshots, stale submissions, editing, deletion, borrower linking, duplicate rollback, checkout eligibility and returns.');
+}finally{sqlite.exec('ROLLBACK');sqlite.close()}

@@ -5,12 +5,24 @@ import { fileURLToPath } from 'node:url';
 import { api,initialize,reminders } from '../lib/desk.mjs';
 const dir=new URL('../.sites-runtime/',import.meta.url);
 mkdirSync(dir,{recursive:true});
-const sqlite=new DatabaseSync(process.env.FOLIO_DB||fileURLToPath(new URL('folio.sqlite',dir)));
+const databasePath=process.env.FOLIO_DB||fileURLToPath(new URL('folio.sqlite',dir));
+const sqlite=new DatabaseSync(databasePath);
 sqlite.exec(readFileSync(new URL('../db/local.sql',import.meta.url),'utf8'));
+if(!sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subscriptions'").get()){
+ const backup=databasePath+'.before-memberships-'+Date.now()+'.sqlite';
+ sqlite.prepare('VACUUM INTO ?').run(backup);
+ sqlite.exec('BEGIN IMMEDIATE');
+ try{
+   if(!sqlite.prepare("SELECT name FROM sqlite_master WHERE name='subscriptions'").get()){
+     sqlite.exec(readFileSync(new URL('../drizzle/0001_membership_management.sql',import.meta.url),'utf8'));
+   }
+   sqlite.exec('COMMIT');
+ }catch(error){sqlite.exec('ROLLBACK');throw error}
+}
 function prepare(sql,params=[]){const statement=sqlite.prepare(sql);return {bind:(...p)=>prepare(sql,p),run:()=>({meta:statement.run(...params)}),all:()=>({results:statement.all(...params)}),first:()=>statement.get(...params)}}
 const db={prepare,batch(statements){sqlite.exec('BEGIN IMMEDIATE');try{statements.forEach(s=>s.run());sqlite.exec('COMMIT')}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 await initialize(db);
-const assets={'/':['desk.html','text/html'],'/desk.js':['desk.js','text/javascript'],'/desk.css':['desk.css','text/css']};
+const assets={'/':['desk.html','text/html'],'/desk.js':['desk.js','text/javascript'],'/membership-ui.js':['membership-ui.js','text/javascript'],'/membership-rules.js':['membership-rules.js','text/javascript'],'/desk.css':['desk.css','text/css']};
 const port=Number(process.env.PORT||4173);
 http.createServer(async(req,res)=>{try{const allowedHosts=['127.0.0.1:'+port,'localhost:'+port];
 if(!allowedHosts.includes(req.headers.host)){res.writeHead(400);res.end('Invalid host');return}

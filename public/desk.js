@@ -1,3 +1,4 @@
+import {membershipPage} from './membership-ui.js';
 'use strict';
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={book:'M3 4q5-2 9 2 4-4 9-2v15q-5-2-9 1-4-3-9-1z M12 6v14',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',users:'M15 20v-2a5 5 0 0 0-10 0v2 M18 13q4 1 4 6 M10 4a4 4 0 1 0 .1 0 M17 4q5 2 1 7',arrows:'M3 7h17l-4-4 M21 17H4l4 4',bell:'M4 17h16q-3-3-3-8a5 5 0 0 0-10 0q0 5-3 8z M10 20q2 2 4 0',cal:'M4 5h16v16H4z M8 2v6 M16 2v6 M4 11h16',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v6l4 2',search:'M10 3a7 7 0 1 0 .1 0 M15 15l6 6',plus:'M12 4v16 M4 12h16',back:'M9 4L4 9l5 5 M5 9h9a6 6 0 0 1 0 12'};
@@ -22,8 +23,9 @@ function render(){
  const t=tab(),open=data.loans.filter(l=>!l.returned),total=data.books.reduce((a,b)=>a+b.copies,0);
  $('nav').querySelectorAll('a').forEach(a=>a.classList.toggle('active',a.hash==='#'+t));$('#crumb').textContent=t;$('#calendar').innerHTML=icon('cal')+fmt(data.today);
  const subtitles={Dashboard:'Your collection, members, and circulation in one place.',Catalog:'Find a title and check how many copies are on the shelf.',Members:'Manage library memberships and borrower details.',Circulation:'Track issued books, returns, due dates, and fines.',Reminders:'Review upcoming due dates and email delivery.'};
- $('.hero h1').textContent=({Dashboard:'Library overview',Catalog:'Book catalog',Members:'Library members',Circulation:'Circulation desk',Reminders:'Due date reminders'})[t];$('.hero p').textContent=subtitles[t];
- const stats=[['Total books',total,data.books.length+' unique titles','book',''],['Active members',data.members.length,'Registered borrowers','users','gold'],['Books on loan',open.length,'Currently issued','arrows','blue'],['Overdue books',open.filter(l=>status(l)==='Overdue').length,'Past their due date','clock','red']];
+ $('.hero h1').textContent=({Dashboard:'Library overview',Catalog:'Book catalog',Members:'Membership management',Circulation:'Circulation desk',Reminders:'Due date reminders'})[t];$('.hero p').textContent=subtitles[t];
+ if(t==='Members'){membershipPage(data,reload);return}
+ const stats=[['Total books',total,data.books.length+' unique titles','book',''],['Total members',data.members.length,'Registered borrowers','users','gold'],['Books on loan',open.length,'Currently issued','arrows','blue'],['Overdue books',open.filter(l=>status(l)==='Overdue').length,'Past their due date','clock','red']];
  $('#stats').innerHTML=stats.map(([s,n,h,k,c])=>'<div class="stat"><div><label>'+s+'</label><strong>'+n+'</strong><small>'+h+'</small></div><span class="tile '+c+'">'+icon(k)+'</span></div>').join('');
  const titles={Dashboard:['Circulation desk','Search and manage your library loans.'],Catalog:['Book collection','Search by title, author, or ISBN.'],Members:['Member directory','Find borrowers by name, ID, or email.'],Circulation:['Loan register','View loan history and process returns.'],Reminders:['Reminder queue','Reminders are due two days before a book is due.']};
  const btns=t==='Catalog'?btn('book','Add book','plus',true):t==='Members'?btn('member','Add member','plus',true):t==='Reminders'?'':btn('return','Return book','back')+btn('issue','Issue book','plus',true);
@@ -63,10 +65,12 @@ function modal(a,bookId){
    $('#f-book').onchange=()=>{
      const bookId=Number($('#f-book').value);
      for(const option of members.options){
-       option.disabled=data.loans.some(l=>l.book===bookId&&l.member===Number(option.value)&&!l.returned);
+       const sub=data.membership.records.find(s=>s.member===Number(option.value)&&!s.archived);
+       option.disabled=Boolean(option.value)&&(!sub||sub.status==='Expired')||data.loans.some(l=>l.book===bookId&&l.member===Number(option.value)&&!l.returned);
      }
      if(members.selectedOptions[0]?.disabled)members.value='';
    };
+   $('#f-book').onchange();
  }
  if(a==='return')$('#f-loan').onchange=e=>{const l=data.loans.find(l=>l.id===Number(e.target.value));$('#returnInfo').textContent=l?'Due '+fmt(l.due)+' · Final fine ₹'+fine(l):'Select a loan to see the final fine.'};
  $('.error').textContent='';$('#dialog').showModal()
@@ -77,7 +81,7 @@ $('#dialog').addEventListener('cancel',e=>{if(saving)e.preventDefault()});
 $('#form').onsubmit=async e=>{e.preventDefault();if(saving||$('#submit').disabled)return;saving=true;$('#submit').disabled=true;try{const res=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(selectedBookId?{book:selectedBookId}:{}),...Object.fromEntries(new FormData(e.target))})});const result=await res.json();if(!res.ok)throw Error(result.error);$('#dialog').close();await reload();$('#toast').textContent=({issue:'Book issued',return:'Book returned',member:'Member added',book:'Book added',editBook:'Book updated',deleteBook:'Book deleted'})[action];setTimeout(()=>$('#toast').textContent='',2500)}catch(err){if($('#dialog').open)$('.error').textContent=err.message;else $('#toast').textContent=err.message}finally{saving=false;$('#submit').disabled=false}};
 window.onhashchange=()=>{filter='All statuses';query='';page=0;if(data)render()};
 function refreshDesk(){
- if($('#dialog').open||saving)return;
+ if(document.querySelector('dialog[open]')||saving)return;
  reload().catch(e=>{if(data)$('#toast').textContent=e.message;else $('#workspace').textContent=e.message});
 }
 window.addEventListener('focus',refreshDesk);

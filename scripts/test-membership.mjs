@@ -45,10 +45,18 @@ try{
   await change(db,{action:'book',title:key,author:'Test',isbn:key,copies:1});
   const book=prepare('SELECT id FROM books WHERE isbn=?',[key]).first().id;
   await assert.rejects(change(db,{action:'issue',member:quarter.member,book}),/expired/);
+  const daysLeft=(Date.parse(monthly.latest.expiry)-Date.parse(today))/86400000;
+  await change(db,{...settings,warning:daysLeft});
+  await assert.rejects(change(db,{action:'issue',member:monthly.member,book}),/expiring soon/);
+  await change(db,{...settings,warning:daysLeft-1});
   await change(db,{action:'issue',member:monthly.member,book});
   const loan=prepare('SELECT id FROM loans WHERE book=?',[book]).first().id;
   const renewal={action:'renewMembership',subscription:monthly.id,months:6,payment:'Pending',quotedFee:7000,sequence:1};
+  await change(db,{...settings,warning:daysLeft});
   await change(db,renewal);
+  await change(db,{action:'book',title:key+' renewed',author:'Test',isbn:key+'-2',copies:1});
+  const secondBook=prepare('SELECT id FROM books WHERE isbn=?',[key+'-2']).first().id;
+  await change(db,{action:'issue',member:monthly.member,book:secondBook});
   await assert.rejects(change(db,renewal),/changed/);
   await change(db,{...renewal,subscription:quarter.id,months:3,quotedFee:3500});
   await change(db,{...settings,price6:'99'});

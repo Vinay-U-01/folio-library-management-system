@@ -34,6 +34,7 @@ function render(){
  $('#q').value=query;$('#q').oninput=e=>{query=e.target.value;page=0;rows()};if($('#filter')){$('#filter').value=filter;$('#filter').onchange=e=>{filter=e.target.value;page=0;rows()}}rows()
 }
 function rows(){const t=tab(),catalog=t==='Catalog',members=t==='Members',rem=t==='Reminders';
+ const membershipByMember=new Map(data.membership.records.map(s=>[s.member,s.archived?'Deleted':s.status]));
  const headers=catalog?['Book details','ISBN','Total copies','Available','Status','Actions']:members?['Member name','Membership ID','Email','Joined','Open loans']:rem?['Book details','Member','Due date','Delivery']:['Book details','Member','Issue date','Due date','Status','Fine'];
  const source=catalog?data.books:members?data.members:rem?data.loans.filter(l=>l.sent||(!l.returned&&dueIn(l)>=0&&dueIn(l)<=2)):data.loans;
  const memid=id=>'MEM-'+String(id).padStart(3,'0');
@@ -41,7 +42,7 @@ function rows(){const t=tab(),catalog=t==='Catalog',members=t==='Members',rem=t=
  page=Math.min(page,Math.max(0,Math.ceil(records.length/6)-1));
  $('thead').innerHTML='<tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr>';
  $('tbody').innerHTML=records.slice(page*6,page*6+6).map(r=>{const cells=catalog?[bookcell(r.title,r.author,r.id),esc(r.isbn),r.copies,r.available,badge(r.available?'Available':'On loan'),
- '<button type="button" data-action="editBook" data-id="'+r.id+'">Edit</button> <button type="button" data-action="deleteBook" data-id="'+r.id+'">Delete</button>']:members?[esc(r.name),memid(r.id),esc(r.email),fmt(r.joined),data.loans.filter(l=>l.member===r.id&&!l.returned).length]:rem?[bookcell(r.title,r.author,r.book),esc(r.name),fmt(r.due),badge(r.sent?'Sent':r.email.toLowerCase().endsWith('@example.invalid')?'Skipped':'Pending')]:[bookcell(r.title,r.author,r.book),esc(r.name),fmt(r.issued),fmt(r.due),badge(status(r)),fine(r)?'₹'+fine(r):'—'];return '<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>'}).join('')||'<tr><td class="empty" colspan="'+headers.length+'">No matching records.</td></tr>';
+ '<button type="button" data-action="editBook" data-id="'+r.id+'">Edit</button> <button type="button" data-action="deleteBook" data-id="'+r.id+'">Delete</button>']:members?[esc(r.name),memid(r.id),esc(r.email),fmt(r.joined),data.loans.filter(l=>l.member===r.id&&!l.returned).length]:rem?[bookcell(r.title,r.author,r.book),esc(r.name),fmt(r.due),badge(r.sent?'Sent':r.email.toLowerCase().endsWith('@example.invalid')?'Skipped':'Pending')]:[bookcell(r.title,r.author,r.book),esc(r.name)+'<span class="sub">Membership now: '+esc(membershipByMember.get(r.member)||'Unenrolled')+'</span>',fmt(r.issued),fmt(r.due),badge(status(r)),fine(r)?'₹'+fine(r):'—'];return '<tr>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>'}).join('')||'<tr><td class="empty" colspan="'+headers.length+'">No matching records.</td></tr>';
  $('.panelfoot').innerHTML='<span>'+records.length+' record'+(records.length===1?'':'s')+'</span><div><button aria-label="Previous page" id="prev" '+(!page?'disabled':'')+'>‹</button> &nbsp; '+(page+1)+' / '+Math.max(1,Math.ceil(records.length/6))+' &nbsp; <button aria-label="Next page" id="next" '+((page+1)*6>=records.length?'disabled':'')+'>›</button></div>';$('#prev').onclick=()=>{page--;rows()};$('#next').onclick=()=>{page++;rows()}
 }
 function modal(a,bookId){
@@ -62,7 +63,7 @@ function modal(a,bookId){
  $('#submit').disabled=hasHistory;
  if(a==='issue'){
    const members=$('#f-member');
-   const active=data.membership.records.filter(s=>!s.archived&&s.terms.some(t=>t.start<=data.today&&t.expiry>=data.today));
+   const active=data.membership.records.filter(s=>!s.archived&&s.status==='Active'&&s.terms.some(t=>t.start<=data.today&&t.expiry>=data.today));
    const notice=document.createElement('p');
    notice.setAttribute('role','status');
    members.after(notice);
@@ -75,7 +76,7 @@ function modal(a,bookId){
      members.disabled=eligible.length===0;
      $('#submit').disabled=members.disabled;
      notice.hidden=eligible.length>0;
-     notice.textContent=active.length?'Every eligible member already holds this title.':'No active memberships. Enroll or renew a borrower in Members before issuing a book.';
+     notice.textContent=active.length?'Every eligible member already holds this title.':'No members are eligible to borrow. Enroll new borrowers or renew expired and expiring-soon memberships in Members.';
    };
    $('#f-book').onchange();
  }

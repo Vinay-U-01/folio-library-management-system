@@ -22,6 +22,27 @@
       "when": 1796101162846,
       "tag": "0002_simulated_email_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798096172551,
+      "tag": "0003_owner_libraries",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798118098265,
+      "tag": "0004_library_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798118834086,
+      "tag": "0005_circulation_history",
+      "breakpoints": true
     }
   ]
 }

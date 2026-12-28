@@ -1,5 +1,11 @@
 # Folio Library Desk
 
+## VS Code development
+
+From the `folio` folder with dependencies installed, run `npm run dev` and open http://127.0.0.1:5173. Before starting Vite, npm applies pending SQL migrations from `drizzle/` to the local D1 emulator under `.wrangler/state/v3/d1/`. Wrangler tracks applied migrations. The first API read seeds an empty catalog. This database is separate from hosted D1 and the standalone preview.
+
+## Standalone SQLite preview
+
 Run from this folder with Node.js 22.13 or later:
 
 ```powershell

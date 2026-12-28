@@ -1,3 +1,4 @@
+import {deskRequest} from './owner-ui.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state={search:'',day:'',status:'',view:'recent',feedback:''};
 const timestamp=s=>new Date(s).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -12,7 +13,7 @@ export function notificationPage(data,reload){
   const upcoming=data.membership.records.filter(s=>!s.archived&&s.latest.expiry>=data.today&&(Date.parse(s.latest.expiry)-Date.parse(data.today))/86400000<=7);
   const stats=[['Reminders generated',rows.length,'All notification activity'],['Simulated deliveries',rows.filter(r=>r.status==='Sent').length,'Completed successfully'],['Upcoming expiries',upcoming.length,'Within 7 days'],['Failed simulations',rows.filter(r=>r.status==='Failed').length,'Delivery simulations']];
   document.querySelector('#stats').innerHTML=stats.map(([label,note,desc])=>'<div class="stat"><div><label>'+label+'</label><strong>'+note+'</strong><small>'+desc+'</small></div></div>').join('');
-  workspace.innerHTML='<section class="panel"><div class="panelhead"><div><h2>Email activity <span class="demo-indicator">Demo Mode</span></h2><p>Membership expiry reminders · simulated delivery only</p></div><div class="buttons"><button id="test-email">Test reminder</button><button id="check-email" class="primary">Run reminder check</button></div></div><div class="tools mail-tabs"><div class="buttons"><button data-view="recent">Recent activity</button><button data-view="history">View notification history</button><button data-view="loans">Book due dates</button></div></div><div id="mail-content"></div><div class="panelfoot"><span>Last check '+esc(activity.lastCheck?timestamp(activity.lastCheck)+' IST':'—')+'</span><span role="status" id="mail-feedback">'+esc(state.feedback)+'</span></div></section>';
+  workspace.innerHTML='<section class="panel"><div class="panelhead"><div><h2>Email activity <span class="demo-indicator">Demo Mode</span></h2><p>Membership expiry reminders · simulated delivery only</p></div><div class="buttons"><button id="test-email">Test reminder</button><button id="check-email" class="primary">Run reminder check</button></div></div><div class="tools mail-tabs"><div class="buttons"><button data-view="recent">Recent activity</button><button data-view="history">View notification history</button><button data-view="loans">Book due dates</button></div></div><div id="mail-content"></div><div class="panelfoot"><span>Last check '+esc(activity.lastCheck?timestamp(activity.lastCheck)+' IST':'—')+' · Last automatic check '+esc(activity.lastAutomatic?timestamp(activity.lastAutomatic)+' IST':'—')+'</span><span role="status" id="mail-feedback">'+esc(state.feedback)+'</span></div></section>';
   function view(){
     workspace.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(state.view===b.dataset.view)));
     const content=workspace.querySelector('#mail-content');
@@ -45,7 +46,7 @@ export function notificationPage(data,reload){
     const controls=[...workspace.querySelectorAll('#test-email,#check-email'),...(dialog?.open?[...dialog.querySelectorAll('button')]:[])];
     controls.forEach(b=>b.disabled=true);
     try{
-      const response=await fetch('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const response=await deskRequest('/api/desk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const result=await response.json();if(!response.ok)throw Error(result.error||'Reminder check failed.');
       state.feedback=payload.action==='testReminder'?(result.generated?'Test reminder queued.':'This test is already in history.'):(result.generated+' new reminder'+(result.generated===1?'':'s')+' queued.');
       if(dialog?.open)dialog.close();await reload();
@@ -60,8 +61,8 @@ export function notificationPage(data,reload){
     if(button.id==='test-email'){
       openDialog('Test reminder','<form><label class="mf">Sample member<select name="member" required><option value="">Select a member</option>'+data.members.map(m=>'<option value="'+m.id+'">'+esc(m.name)+' · '+esc(m.email)+'</option>').join('')+'</select></label><p id="scenario">Preview the two-day reminder using a selected borrower.</p><p role="alert" class="error"></p><div class="formactions"><button class="primary">Generate test reminder</button></div></form>');
       const form=dialog.querySelector('form');
-      form.elements.member.onchange=()=>{const sub=data.membership.records.find(s=>s.member===+form.elements.member.value&&!s.archived);
-        dialog.querySelector('#scenario').textContent=sub?'Test scenario using the recorded expiry of '+displayDay(sub.latest.expiry)+'.':'Test scenario using a sample expiry two days from today. Borrower records stay unchanged.'};
+      const sampleExpiry=new Date(Date.parse(data.today)+2*86400000).toISOString().slice(0,10);
+      dialog.querySelector('#scenario').textContent='Sample expiry: '+displayDay(sampleExpiry)+'. This simulation leaves the membership unchanged.';
       form.onsubmit=e=>{e.preventDefault();run({action:'testReminder',member:form.elements.member.value})};
     }
   };
